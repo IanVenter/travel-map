@@ -2550,6 +2550,7 @@ Zimbabwe|ZW|AF|VF|90 days|USD|Apr–Oct|Visa-free.
                     const categoryId = target.closest('.add-packing-item-btn').dataset.categoryId;
                     const input = document.querySelector(`.new-packing-item-input[data-category-id="${categoryId}"]`);
                     if (input && input.value.trim()) { plannerState.packingList.find(c => c.id === categoryId).items.push({ text: input.value.trim(), packed: false, priority: false }); input.value = ''; stateChanged = true; }
+                    refocusCat = categoryId;   // keep typing: the "Add new item" box stays active after adding
                 }
                 else if (target.closest('.packing-item-delete')) {
                     const { categoryId, itemIndex } = target.closest('.packing-item-delete').dataset;
@@ -2558,7 +2559,9 @@ Zimbabwe|ZW|AF|VF|90 days|USD|Apr–Oct|Visa-free.
                 else shouldRender = false;
                 if (stateChanged) savePlannerState();
                 if (shouldRender) renderPackingList();
+                if (refocusCat) { const inp = document.querySelector(`.new-packing-item-input[data-category-id="${refocusCat}"]`); if (inp) { inp.focus({ preventScroll: true }); inp.scrollIntoView({ block: 'nearest' }); } refocusCat = null; }
             });
+            let refocusCat = null;
             packingContent.addEventListener('change', e => {
                 if (e.target.classList.contains('packing-item-checkbox')) {
                     const { categoryId, itemIndex } = e.target.dataset;
@@ -2566,7 +2569,7 @@ Zimbabwe|ZW|AF|VF|90 days|USD|Apr–Oct|Visa-free.
                     savePlannerState(); renderPackingList();
                 }
             });
-            packingContent.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('new-packing-item-input')) document.querySelector(`.add-packing-item-btn[data-category-id="${e.target.dataset.categoryId}"]`).click(); });
+            packingContent.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('new-packing-item-input')) e.preventDefault(), document.querySelector(`.add-packing-item-btn[data-category-id="${e.target.dataset.categoryId}"]`).click(); });
 
             // --- Sites Page Logic ---
             const showSiteFormButton = document.getElementById('show-add-site-form-button');
