@@ -5686,6 +5686,10 @@ Caribbean|JM|18.00|-72.00|5`;
         .pdf-doc .cover .path { margin-top: 8px; font-size: 10.5px; color: #5b4417; font-weight: 600; }
         .pdf-doc .cover .path i { font-style: normal; color: #b88a3b; margin: 0 4px; }
         .pdf-doc h2 .ic { display: inline-block; width: 18px; height: 18px; vertical-align: -4px; margin-right: 6px; }
+        .pdf-doc .cover .flags { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+        .pdf-doc .cover .fl { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 8.5px; font-weight: 700; color: #5b4417; letter-spacing: .04em; }
+        .pdf-doc .cover .fl img { display: block; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 2px 5px rgba(90,60,10,.25); }
+        .pdf-doc .tflag { display: inline-block; width: 16px; height: 11px; border-radius: 2px; vertical-align: -1px; margin-right: 5px; box-shadow: 0 0 0 .5px rgba(0,0,0,.2); }
         .pdf-doc .endart { text-align: center; margin-top: 14px; }
         .pdf-busy { position: fixed; inset: 0; z-index: 10001; display: grid; place-items: center; background: rgba(2,4,9,.6); backdrop-filter: blur(3px); color: #f7e3b5; font: 700 14px 'Sora', sans-serif; }
     </style>
@@ -5746,8 +5750,33 @@ Caribbean|JM|18.00|-72.00|5`;
                     <div style="position:absolute;right:22px;top:16px">${ART.compass(128)}</div>
                     <div style="position:absolute;right:152px;bottom:10px">${ART.suitcase(46)}</div>`;
             }
-            function cover(kick, title, when, path) {
-                return `<div class="cover">${coverArt()}<div class="txt"><div class="kick">${esc(kick)}</div><h1>${esc(title)}</h1>${when ? `<div class="when">${when}</div>` : ''}${path ? `<div class="path">${path}</div>` : ''}</div></div>`;
+            // Flags are fetched once and embedded as data URLs so the PDF renderer can draw them
+            const FLAG_DATA = {};
+            async function loadFlags(countries) {
+                await Promise.all(countries.map(async c => {
+                    const iso = (getCountryInfo(c) || {}).iso; if (!iso || FLAG_DATA[c] !== undefined) return;
+                    try {
+                        const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
+                        const r = await fetch(flagUrl(iso, 160), { signal: ctl.signal }); clearTimeout(tm);
+                        if (!r.ok) throw 0;
+                        const b = await r.blob();
+                        FLAG_DATA[c] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); });
+                    } catch (e) { FLAG_DATA[c] = null; }
+                }));
+            }
+            const tflag = c => FLAG_DATA[c] ? `<img class="tflag" src="${FLAG_DATA[c]}">` : '';
+            function countriesInText(txt) {
+                const low = ' ' + String(txt || '').toLowerCase().replace(/[^\p{L}\s]/gu, ' ') + ' ';
+                return Object.keys(COUNTRY_DB).filter(n => low.includes(' ' + n.toLowerCase() + ' ') || low.includes(' ' + displayName(n).toLowerCase() + ' '));
+            }
+            function flagsRow(countries) {
+                const list = countries.filter(c => FLAG_DATA[c]).slice(0, 7);
+                if (!list.length) return '';
+                const big = list.length === 1, w = big ? 72 : list.length <= 3 ? 48 : 38, h = Math.round(w * 2 / 3);
+                return `<div class="flags">${list.map(c => `<div class="fl"><img src="${FLAG_DATA[c]}" width="${w}" height="${h}" style="width:${w}px;height:${h}px;object-fit:cover">${esc(displayName(c)).toUpperCase()}</div>`).join('')}</div>`;
+            }
+            function cover(kick, title, when, path, countries = []) {
+                return `<div class="cover">${coverArt()}<div class="txt"><div class="kick">${esc(kick)}</div><h1>${esc(title)}</h1>${when ? `<div class="when">${when}</div>` : ''}${path ? `<div class="path">${path}</div>` : ''}${flagsRow(countries)}</div></div>`;
             }
             // Page frame drawn on every PDF page (header strip, footer flight path, page numbers)
             function svgToPng(svg, w, h) {
@@ -5821,7 +5850,7 @@ Caribbean|JM|18.00|-72.00|5`;
                     <div class="tile"><span>Distance · travel</span><b>${fmtKm(km)} · ${fmtH(hrs)}</b></div><div class="tile"><span>Leave days</span><b>${snap.workingDays}</b></div></div>
                     <div style="margin:4px 0 2px"><b>Home base:</b> ${esc(t.homePlace ? t.homePlace.name : '—')} &nbsp;·&nbsp; <b>Countries:</b> ${esc(countries.join(', ') || '—')} &nbsp;·&nbsp; <b>Travellers:</b> ${t.travellers || 1}${t.passport ? ` &nbsp;·&nbsp; <b>Passport expires:</b> ${fmtDate(Date.parse(t.passport), { year: 'numeric' })}` : ''}</div>`;
                 h += h2('stays', 'Stops &amp; accommodation') + `<table><thead><tr><th>#</th><th>Place</th><th>Dates</th><th>Nights</th><th>Accommodation &amp; contact</th><th>Status</th></tr></thead><tbody>`
-                    + sched.stays.map(st => { const s = st.stop, c = s.stay; return `<tr><td><b>${st.idx + 1}</b></td><td><b>${esc(s.place.name)}</b><br><span style="color:#777">${esc(displayName(s.place.country || ''))}</span></td><td>${fmtDate(st.checkin)}<br>→ ${st.nights ? fmtDate(st.checkout) : 'same day'}</td><td>${st.nights || 'transit'}</td>
+                    + sched.stays.map(st => { const s = st.stop, c = s.stay; return `<tr><td><b>${st.idx + 1}</b></td><td><b>${esc(s.place.name)}</b><br><span style="color:#777">${s.place.country ? tflag(s.place.country) : ''}${esc(displayName(s.place.country || ''))}</span></td><td>${fmtDate(st.checkin)}<br>→ ${st.nights ? fmtDate(st.checkout) : 'same day'}</td><td>${st.nights || 'transit'}</td>
                         <td>${c.name ? `<b>${esc(c.name)}</b><br>` : ''}${[c.address, c.phone && '☎ ' + c.phone, c.email, c.ref && 'Ref ' + c.ref, c.checkin && st.nights ? 'Check-in from ' + c.checkin : ''].filter(Boolean).map(esc).join('<br>')}${s.notes ? `<br><i style="color:#777">${esc(s.notes)}</i>` : ''}</td>
                         <td>${!st.nights ? '<span class="chip">Transit</span>' : c.booked ? '<span class="chip ok">Booked</span>' : '<span class="chip no">Not booked</span>'}</td></tr>`; }).join('') + `</tbody></table>`;
                 h += h2('legs', 'Travel legs') + `<table><thead><tr><th>Departs</th><th>Route</th><th>Transport</th><th>Duration</th><th>Ref</th><th>Status</th></tr></thead><tbody>`
@@ -5835,7 +5864,7 @@ Caribbean|JM|18.00|-72.00|5`;
                 const stays = t.stops.filter(s => s.place && (s.stay.name || s.stay.phone || s.stay.email));
                 h += h2('contacts', 'Contacts &amp; emergency') + `<table class="kv"><tbody>`
                     + stays.map(s => `<tr><td>${esc(s.stay.name || s.place.name)} (${esc(s.place.name)})</td><td>${[s.stay.phone && '☎ ' + s.stay.phone, s.stay.email, s.stay.address, s.stay.ref && 'Ref ' + s.stay.ref].filter(Boolean).map(esc).join(' · ')}</td></tr>`).join('')
-                    + snap.emergency.map(([c, n]) => `<tr><td>Emergency — ${esc(displayName(c))}</td><td><b>${esc(n)}</b></td></tr>`).join('')
+                    + snap.emergency.map(([c, n]) => `<tr><td>${tflag(c)}Emergency — ${esc(displayName(c))}</td><td><b>${esc(n)}</b></td></tr>`).join('')
                     + `<tr><td>DIRCO consular emergencies (24 h)</td><td><b>+27 12 351 1000</b> · dirco.gov.za</td></tr>`
                     + (t.insurance && (t.insurance.provider || t.insurance.policy) ? `<tr><td>Travel insurance</td><td>${esc([t.insurance.provider, t.insurance.policy && 'Policy ' + t.insurance.policy, t.insurance.phone && '☎ ' + t.insurance.phone].filter(Boolean).join(' · '))}</td></tr>` : '')
                     + (t.contacts || []).filter(c => c.name || c.phone).map(c => `<tr><td>${esc(c.name || 'Contact')}</td><td>${esc(c.phone || '')}</td></tr>`).join('')
@@ -5851,7 +5880,11 @@ Caribbean|JM|18.00|-72.00|5`;
                 const name = d.destination || (snap && snap.trip.stops.filter(s => s.place).map(s => s.place.name).slice(0, 4).join(' · ')) || 'My trip';
                 const hasTrip = snap && snap.trip.stops.length;
                 const pathHtml = hasTrip ? [snap.trip.homePlace && snap.trip.homePlace.name, ...snap.trip.stops.filter(x => x.place && x.nights > 0).map(x => x.place.name), snap.trip.homePlace && snap.trip.homePlace.name].filter(Boolean).map(esc).join('<i>✈</i>') : '';
-                let h = cover(full ? 'Trip planner' : 'Your trip program', name, hasTrip ? `${snap.fmtDate(snap.sched.start, { weekday: 'short', year: 'numeric' })} — ${snap.fmtDate(snap.sched.end, { weekday: 'short', year: 'numeric' })} · generated ${today()}` : `Generated ${today()}`, pathHtml);
+                let flagCs = hasTrip ? [...new Set(snap.trip.stops.filter(x => x.place && x.place.country && x.place.country !== 'South Africa').map(x => x.place.country))] : [];
+                if (!flagCs.length) flagCs = countriesInText(`${d.destination || ''} ${name}`);
+                if (!flagCs.length && hasTrip) flagCs = [...new Set(snap.trip.stops.filter(x => x.place && x.place.country).map(x => x.place.country))];
+                await loadFlags(flagCs);
+                let h = cover(full ? 'Trip planner' : 'Your trip program', name, hasTrip ? `${snap.fmtDate(snap.sched.start, { weekday: 'short', year: 'numeric' })} — ${snap.fmtDate(snap.sched.end, { weekday: 'short', year: 'numeric' })} · generated ${today()}` : `Generated ${today()}`, pathHtml, flagCs);
                 if (full) {
                     h += h2('doc', 'Core details') + `<table class="kv"><tbody>
                         <tr><td>Destination</td><td><b>${esc(d.destination || '—')}</b></td></tr>
